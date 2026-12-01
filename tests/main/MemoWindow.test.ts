@@ -8,6 +8,9 @@ import { createFakeMemoWindowPort, type FakeMemoWindowPort } from './fakeMemoWin
 // memo-floating-window 决策 2 / 3：小窗服务 —— 第一次打开才建窗口、关掉只隐藏；热键三种动作；位置记在 memo-window.json
 let dir: string
 let port: FakeMemoWindowPort
+/** 本条测试建过的服务：收尾时先等它们排队中的位置写盘落定，再删临时目录 ——
+ *  关掉小窗时的写盘不等待，删目录与写临时文件撞上时 rmdir 报 ENOTEMPTY（CI #34 实际撞上过） */
+const created: MemoWindow[] = []
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'tagterm-memo-window-'))
@@ -15,11 +18,17 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  await Promise.all(created.splice(0).map((m) => m.flush()))
   await rm(dir, { recursive: true, force: true })
 })
 
+function track(w: MemoWindow): MemoWindow {
+  created.push(w)
+  return w
+}
+
 async function loaded(): Promise<MemoWindow> {
-  const w = new MemoWindow({ port, dataDir: dir })
+  const w = track(new MemoWindow({ port, dataDir: dir }))
   await w.load()
   return w
 }
@@ -158,7 +167,7 @@ describe('MemoWindow：位置记忆（memo-window.json v1）', () => {
       await writeFile(fileOf(), text)
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const fresh = createFakeMemoWindowPort()
-      const memo = new MemoWindow({ port: fresh, dataDir: dir })
+      const memo = track(new MemoWindow({ port: fresh, dataDir: dir }))
       await expect(memo.load()).resolves.toBeUndefined()
       memo.open()
       expect(fresh.windows[0]!.bounds).toEqual({

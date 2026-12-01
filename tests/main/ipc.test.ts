@@ -169,6 +169,7 @@ describe('IPC 接口层', () => {
     agentChanges.length = 0
     agentRemovals.length = 0
     updateStatuses.length = 0
+    await memoWindow.flush() // 关小窗时的位置写盘不等待：先等它落定再删目录，否则 rmdir 可能 ENOTEMPTY
     rmSync(dir, { recursive: true, force: true })
   })
 
