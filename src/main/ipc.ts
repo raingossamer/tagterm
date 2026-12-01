@@ -184,6 +184,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   handle('memo:list', () => deps.memo.list())
   handle('memo:create', (text) => deps.memo.create(assertMemoText(text)))
   handle('memo:update', (id, patch) => deps.memo.update(assertMemoId(id), assertMemoPatch(patch)))
+  handle('memo:reorder', (ids) => deps.memo.reorder(assertMemoIds(ids)))
   handle('memo:remove', (id) => deps.memo.remove(assertMemoId(id)))
 
   handle('pty:open', (id, size) => deps.sessions.openTerminal(assertId(id), assertSize(size)))
@@ -376,7 +377,19 @@ function assertMemoPatch(patch: unknown): MemoPatch {
     out.done = p.done
   }
   if (p.text !== undefined) out.text = assertMemoText(p.text)
+  if (p.urgent !== undefined) {
+    if (typeof p.urgent !== 'boolean') throw new Error('备忘修改格式不正确')
+    out.urgent = p.urgent
+  }
   return out
+}
+
+/** 排列是否合法（全部未完成事项）由 MemoStore 判定，这里只守卫形状 */
+function assertMemoIds(ids: unknown): string[] {
+  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !id)) {
+    throw new Error('备忘事项 id 列表格式不正确')
+  }
+  return ids as string[]
 }
 
 function assertTagId(id: unknown): string {

@@ -188,6 +188,7 @@ export function installFakeMemoApi(overrides: MemoOverrides = {}): MemoWindowApi
       list: vi.fn(async (): Promise<MemoItem[]> => []),
       create: vi.fn(async (text: string) => makeMemo({ text })),
       update: vi.fn(async (id: string, patch) => makeMemo({ id, ...patch })),
+      reorder: vi.fn(async () => {}),
       remove: vi.fn(async () => {}),
       onChanged: vi.fn(() => () => {}),
       ...overrides.memo,
@@ -202,7 +203,7 @@ export function installFakeMemoApi(overrides: MemoOverrides = {}): MemoWindowApi
   return api
 }
 
-/** 构造一条测试备忘事项，字段可覆盖（缺省未完成、创建于 2026-11-04 中午） */
+/** 构造一条测试备忘事项，字段可覆盖（缺省未完成、创建于 2026-11-04 中午、按构造先后排序） */
 export function makeMemo(partial: Partial<MemoItem> = {}): MemoItem {
   seq += 1
   return {
@@ -210,6 +211,7 @@ export function makeMemo(partial: Partial<MemoItem> = {}): MemoItem {
     text: `事项 ${seq}`,
     done: false,
     createdAt: new Date(2026, 10, 4, 12).toISOString(),
+    sortOrder: seq,
     ...partial,
   }
 }

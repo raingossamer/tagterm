@@ -58,9 +58,11 @@ describe('备忘事项的归属：未完成一律在本周，已完成按完成�
     text: over.id,
     done: false,
     createdAt: iso(at(2026, 11, 3)),
+    sortOrder: 1,
     ...over,
   })
-  const carried = item({ id: '上周没做完', createdAt: iso(at(2026, 10, 28)) })
+  // 手排过：本周新加的被拖到了延续来的前面（sortOrder 与创建时间相反）
+  const carried = item({ id: '上周没做完', createdAt: iso(at(2026, 10, 28)), sortOrder: 2 })
   const doneLastWeek = item({
     id: '上周做完',
     createdAt: iso(at(2026, 10, 27)),
@@ -68,13 +70,13 @@ describe('备忘事项的归属：未完成一律在本周，已完成按完成�
     doneAt: iso(at(2026, 10, 30)),
   })
   const doneThisWeek = item({ id: '本周做完', done: true, doneAt: iso(at(2026, 11, 4)) })
-  const fresh = item({ id: '本周新加', createdAt: iso(at(2026, 11, 5)) })
-  const items = [fresh, doneThisWeek, doneLastWeek, carried]
+  const fresh = item({ id: '本周新加', createdAt: iso(at(2026, 11, 5)), sortOrder: 1 })
+  const items = [doneThisWeek, carried, doneLastWeek, fresh]
 
-  it('本周：未完成按创建时间先后（延续来的在前），已完成按完成时间沉底；上周做完的不在本周', () => {
+  it('本周：未完成按 sortOrder（手排的顺序，不看创建时间），已完成按完成时间沉底；上周做完的不在本周', () => {
     expect(memosOfWeek(items, { year: 2026, week: 45 }, now).map((m) => m.id)).toEqual([
-      '上周没做完',
       '本周新加',
+      '上周没做完',
       '本周做完',
     ])
   })

@@ -40,6 +40,7 @@ const api: MemoWindowApi = {
     list: () => invoke('memo:list'),
     create: (text) => invoke('memo:create', text),
     update: (id, patch) => invoke('memo:update', id, patch),
+    reorder: (ids) => invoke('memo:reorder', ids),
     remove: (id) => invoke('memo:remove', id),
     onChanged: (cb) => subscribe('memo:changed', cb),
   },

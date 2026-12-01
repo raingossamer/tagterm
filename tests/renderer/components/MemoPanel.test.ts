@@ -222,6 +222,41 @@ describe('MemoPanel：备忘小窗', () => {
     expect(localStorage.getItem('tagterm.memoDoneCollapsed')).toBe('0')
   })
 
+  it('单击本周待办的把手切换标红（没标红 → 标红，已标红 → 取消）；已完成与往周的把手单击什么都不做', async () => {
+    useMemoStore().items = [fresh, { ...carried, urgent: true }, doneThis, doneLast, doneOld]
+    const w = open()
+    const grips = (): ReturnType<VueWrapper['findAll']> =>
+      w.findAll('[data-test=memo-todo] [data-test=memo-grip]')
+
+    await grips()[0]!.trigger('click') // 「上周没做完」已标红
+    await grips()[1]!.trigger('click') // 「本周新加」
+    await w.find('[data-test=memo-done-list] [data-test=memo-grip]').trigger('click')
+    await flushPromises()
+    expect(api.memo.update).toHaveBeenNthCalledWith(1, carried.id, { urgent: false })
+    expect(api.memo.update).toHaveBeenNthCalledWith(2, fresh.id, { urgent: true })
+    expect(api.memo.update).toHaveBeenCalledTimes(2)
+
+    await w.find('[data-test=memo-prev]').trigger('click')
+    await w.find('[data-test=memo-grip]').trigger('click')
+    await flushPromises()
+    expect(api.memo.update).toHaveBeenCalledTimes(2)
+  })
+
+  it('标红的待办整行标 urgent（文字变红）；已完成里的标红事项不标；把手提示与底部提示条写明单击标红、拖动排序', () => {
+    useMemoStore().items = [{ ...fresh, urgent: true }, carried, { ...doneThis, urgent: true }]
+    const w = open()
+    const todo = w.findAll('[data-test=memo-todo] [data-test=memo-item]')
+    const doneRow = w.find('[data-test=memo-done-list] [data-test=memo-item]')
+
+    expect(todo.map((r) => r.classes().includes('urgent'))).toEqual([false, true])
+    expect(doneRow.classes()).not.toContain('urgent')
+    expect(todo[0]!.find('[data-test=memo-grip]').attributes('title')).toBe(
+      '单击标红 / 取消标红；拖动调整顺序，或拖到终端插入光标处',
+    )
+    expect(doneRow.find('[data-test=memo-grip]').attributes('title')).toBe('拖到终端，插入到光标处')
+    expect(w.find('[data-test=memo-hint]').text()).toContain('单击 ⠿ 标红，拖动 ⠿ 排序或拖到终端')
+  })
+
   it('拖出：只有把手可拖，拖的是这条事项的文字（text/plain）；拖动中那一行变淡，松手复原', async () => {
     const w = open()
     const row = w.findAll('[data-test=memo-todo] [data-test=memo-item]')[1]!
@@ -241,11 +276,137 @@ describe('MemoPanel：备忘小窗', () => {
     grip.element.dispatchEvent(start)
     await flushPromises()
     expect(data).toEqual({ 'text/plain': '本周新加' })
-    expect(transfer.effectAllowed).toBe('copy')
+    expect(transfer.effectAllowed).toBe('copyMove') // 待办：可拖进终端（copy）也可在列表里排序（move）
     expect(row.classes()).toContain('dragging')
 
     grip.element.dispatchEvent(new Event('dragend', { bubbles: true }))
     await flushPromises()
     expect(row.classes()).not.toContain('dragging')
+
+    // 已完成的只能拖进终端
+    const doneStart = new Event('dragstart', { bubbles: true })
+    Object.defineProperty(doneStart, 'dataTransfer', { value: transfer })
+    w.find('[data-test=memo-done-list] [data-test=memo-grip]').element.dispatchEvent(doneStart)
+    expect(transfer.effectAllowed).toBe('copy')
+  })
+
+  describe('待办列表内拖放排序', () => {
+    const extra = makeMemo({ text: '第三条', createdAt: at(11, 5) })
+    const rows = (w: VueWrapper): ReturnType<VueWrapper['findAll']> =>
+      w.findAll('[data-test=memo-todo] [data-test=memo-item]')
+
+    /** happy-dom 不排版：给每行一个 30 px 高的假位置，第 i 行在 100 + 30i */
+    function layout(w: VueWrapper): void {
+      rows(w).forEach((r, i) => {
+        Object.defineProperty(r.element, 'getBoundingClientRect', {
+          value: () => ({
+            top: 100 + 30 * i,
+            height: 30,
+            bottom: 130 + 30 * i,
+            left: 0,
+            right: 300,
+          }),
+        })
+      })
+    }
+    function dragStart(el: Element): void {
+      const e = new Event('dragstart', { bubbles: true })
+      Object.defineProperty(e, 'dataTransfer', {
+        value: { effectAllowed: 'all', setData: () => {} },
+      })
+      el.dispatchEvent(e)
+    }
+    /** 在第 row 行的上半（offset 5）或下半（offset 25）拖过 / 松手，返回事件（看 defaultPrevented 与 dropEffect） */
+    function dragAt(w: VueWrapper, type: 'dragover' | 'drop', row: number, offset: number): Event {
+      const e = new Event(type, { bubbles: true, cancelable: true })
+      const transfer = { dropEffect: 'none' }
+      Object.defineProperty(e, 'clientY', { value: 100 + 30 * row + offset })
+      Object.defineProperty(e, 'dataTransfer', { value: transfer })
+      rows(w)[row]!.element.dispatchEvent(e)
+      return e
+    }
+
+    beforeEach(() => {
+      useMemoStore().items = [fresh, carried, extra, doneThis]
+    })
+
+    it('拖「第三条」到第一行的上半：插入线在第一行上沿，松手提交新顺序（不在本地先改），线消失', async () => {
+      const w = open()
+      layout(w)
+      dragStart(rows(w)[2]!.find('[data-test=memo-grip]').element)
+
+      const over = dragAt(w, 'dragover', 0, 5)
+      await flushPromises()
+      expect(over.defaultPrevented).toBe(true)
+      expect((over as unknown as { dataTransfer: DataTransfer }).dataTransfer.dropEffect).toBe(
+        'move',
+      )
+      expect(rows(w)[0]!.classes()).toContain('drop-before')
+
+      dragAt(w, 'drop', 0, 5)
+      await flushPromises()
+      expect(api.memo.reorder).toHaveBeenCalledWith([extra.id, carried.id, fresh.id])
+      expect(texts(w, '[data-test=memo-todo]')).toEqual(['上周没做完', '本周新加', '第三条'])
+      expect(w.findAll('.drop-before, .drop-after')).toHaveLength(0)
+    })
+
+    it('下半插到后面；落点就是原位不显示插入线、松手不提交', async () => {
+      const w = open()
+      layout(w)
+      dragStart(rows(w)[0]!.find('[data-test=memo-grip]').element)
+
+      dragAt(w, 'dragover', 1, 25)
+      await flushPromises()
+      expect(rows(w)[1]!.classes()).toContain('drop-after')
+
+      const same = dragAt(w, 'dragover', 1, 5) // 「上周没做完」插到第二行前面 = 原位
+      await flushPromises()
+      expect(same.defaultPrevented).toBe(false)
+      expect(w.findAll('.drop-before, .drop-after')).toHaveLength(0)
+      dragAt(w, 'drop', 1, 5)
+      await flushPromises()
+      expect(api.memo.reorder).not.toHaveBeenCalled()
+    })
+
+    it('只认小窗里拖出的待办：别处拖来的文字、拖已完成的事项都不显示插入线、不提交', async () => {
+      const w = open()
+      layout(w)
+
+      const external = dragAt(w, 'dragover', 0, 5)
+      expect(external.defaultPrevented).toBe(false)
+
+      dragStart(w.find('[data-test=memo-done-list] [data-test=memo-grip]').element)
+      const done = dragAt(w, 'dragover', 0, 5)
+      dragAt(w, 'drop', 0, 5)
+      await flushPromises()
+      expect(done.defaultPrevented).toBe(false)
+      expect(w.findAll('.drop-before, .drop-after')).toHaveLength(0)
+      expect(api.memo.reorder).not.toHaveBeenCalled()
+    })
+
+    it('拖出待办列表（往终端去）插入线消失；拖动结束插入线消失', async () => {
+      const w = open()
+      layout(w)
+      const grip = rows(w)[2]!.find('[data-test=memo-grip]').element
+      dragStart(grip)
+      dragAt(w, 'dragover', 0, 5)
+      await flushPromises()
+      expect(w.findAll('.drop-before')).toHaveLength(1)
+
+      // 离开列表：relatedTarget 是列表外的元素（或拖出窗口时为 null）
+      const leave = new Event('dragleave', { bubbles: true })
+      Object.defineProperty(leave, 'relatedTarget', { value: document.body })
+      w.find('[data-test=memo-todo] .items').element.dispatchEvent(leave)
+      await flushPromises()
+      expect(w.findAll('.drop-before, .drop-after')).toHaveLength(0)
+
+      dragAt(w, 'dragover', 0, 5)
+      await flushPromises()
+      expect(w.findAll('.drop-before')).toHaveLength(1)
+      grip.dispatchEvent(new Event('dragend', { bubbles: true }))
+      await flushPromises()
+      expect(w.findAll('.drop-before, .drop-after')).toHaveLength(0)
+      expect(api.memo.reorder).not.toHaveBeenCalled()
+    })
   })
 })

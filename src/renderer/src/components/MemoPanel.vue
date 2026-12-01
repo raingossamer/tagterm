@@ -20,6 +20,7 @@ import type { Unsubscribe } from '@shared/api'
 import { useMemoStore } from '../stores/memo'
 import { memoApi } from '../memo/memoApi'
 import { useNow } from '../composables/useNow'
+import { dropMemo, type MemoDropPlace } from '../composables/memoOrder'
 
 /** now 只给测试固定时间；不给时用每分钟走一次的时钟（小窗可能开好几天） */
 const props = defineProps<{ now?: Date }>()
@@ -69,6 +70,8 @@ const editingId = ref<string | null>(null)
 const editText = ref('')
 const editInput = ref<HTMLInputElement[]>([])
 const draggingId = ref<string | null>(null)
+/** 待办列表里的落点（插入线画在这一行的上沿 / 下沿）；只认本小窗拖出的待办，别处来的文字 draggingId 为空 */
+const dropTarget = ref<{ id: string; place: MemoDropPlace } | null>(null)
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -99,6 +102,11 @@ function toggle(item: MemoItem, e: Event): void {
 
 function remove(item: MemoItem): void {
   void run(() => memo.remove(item.id))
+}
+
+/** 单击本周待办的把手：标红 / 取消标红（标红时主进程把它挪到待办第一位）。拖动不会触发 click */
+function toggleUrgent(item: MemoItem): void {
+  void run(() => memo.update(item.id, { urgent: !item.urgent }))
 }
 
 async function startEdit(item: MemoItem): Promise<void> {
@@ -133,12 +141,55 @@ function backToThisWeek(): void {
   editingId.value = null
 }
 
-/** 拖出：把这条事项的文字交给系统拖放（拖到 TagTerm 的终端上即插入光标处） */
+/**
+ * 拖出：把这条事项的文字交给系统拖放（拖到 TagTerm 的终端上即插入光标处）；
+ * 本周待办还能在列表里松手排序（move），已完成与往周的只能拖进终端（copy）
+ */
 function onDragStart(item: MemoItem, e: DragEvent): void {
   if (!e.dataTransfer) return
   e.dataTransfer.setData('text/plain', item.text)
-  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.effectAllowed = item.done ? 'copy' : 'copyMove'
   draggingId.value = item.id
+}
+
+function onDragEnd(): void {
+  draggingId.value = null
+  dropTarget.value = null
+}
+
+/** 拖出待办列表（往终端去、拖出窗口）就收起插入线；在列表内的行间移动不算离开 */
+function onListDragLeave(e: DragEvent): void {
+  const to = e.relatedTarget as Node | null
+  if (!to || !(e.currentTarget as Node).contains(to)) dropTarget.value = null
+}
+
+function dropAt(item: MemoItem, e: DragEvent): { next: string[] | null; place: MemoDropPlace } {
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const place: MemoDropPlace = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  const ids = todo.value.map((m) => m.id)
+  const next = draggingId.value ? dropMemo(ids, draggingId.value, item.id, place) : null
+  return { next, place }
+}
+
+/** 落点有效才 preventDefault（允许松手）并画插入线；原位、已完成、别处来的都不画 */
+function onRowDragOver(item: MemoItem, e: DragEvent): void {
+  const { next, place } = dropAt(item, e)
+  if (!next) {
+    dropTarget.value = null
+    return
+  }
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dropTarget.value = { id: item.id, place }
+}
+
+/** 松手：新顺序交 store 提交，列表以主进程广播为准（不在本地先改） */
+function onRowDrop(item: MemoItem, e: DragEvent): void {
+  const { next } = dropAt(item, e)
+  dropTarget.value = null
+  if (!next) return
+  e.preventDefault()
+  void run(() => memo.reorder(next))
 }
 
 function close(): void {
@@ -244,21 +295,29 @@ onUnmounted(() => {
           <div class="grp-h">
             待办 <span class="n" data-test="memo-todo-count" v-text="todo.length"></span>
           </div>
-          <ul class="items">
+          <ul class="items" @dragleave="onListDragLeave">
             <li
               v-for="item in todo"
               :key="item.id"
               class="it"
-              :class="{ dragging: draggingId === item.id }"
+              :class="{
+                dragging: draggingId === item.id,
+                urgent: item.urgent,
+                'drop-before': dropTarget?.id === item.id && dropTarget.place === 'before',
+                'drop-after': dropTarget?.id === item.id && dropTarget.place === 'after',
+              }"
               data-test="memo-item"
+              @dragover="onRowDragOver(item, $event)"
+              @drop="onRowDrop(item, $event)"
             >
               <span
                 class="grip"
                 draggable="true"
-                title="拖到终端，插入到光标处"
+                title="单击标红 / 取消标红；拖动调整顺序，或拖到终端插入光标处"
                 data-test="memo-grip"
+                @click="toggleUrgent(item)"
                 @dragstart="onDragStart(item, $event)"
-                @dragend="draggingId = null"
+                @dragend="onDragEnd"
                 >⠿</span
               >
               <input
@@ -324,7 +383,7 @@ onUnmounted(() => {
                 title="拖到终端，插入到光标处"
                 data-test="memo-grip"
                 @dragstart="onDragStart(item, $event)"
-                @dragend="draggingId = null"
+                @dragend="onDragEnd"
                 >⠿</span
               >
               <input
@@ -383,7 +442,7 @@ onUnmounted(() => {
                 title="拖到终端，插入到光标处"
                 data-test="memo-grip"
                 @dragstart="onDragStart(item, $event)"
-                @dragend="draggingId = null"
+                @dragend="onDragEnd"
                 >⠿</span
               >
               <input
@@ -407,7 +466,7 @@ onUnmounted(() => {
     </div>
 
     <div class="mw-foot" data-test="memo-hint">
-      <span class="g">⠿</span>拖动 ⠿ 到终端，可把事项插入光标处
+      <span class="g">⠿</span>单击 ⠿ 标红，拖动 ⠿ 排序或拖到终端
     </div>
   </div>
 </template>
@@ -421,6 +480,7 @@ onUnmounted(() => {
   --carried-fg: #8a5a00;
   --err-bg: #fdecec;
   --err-fg: #b42318;
+  --urgent-fg: #b42318; /* 标红的待办（与失败红字同色值） */
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -697,6 +757,10 @@ onUnmounted(() => {
 .tx.editable {
   cursor: text;
 }
+/* 标红只改文字颜色；只有待办那一组会带 urgent，已完成里沿用灰色删除线 */
+.it.urgent .tx {
+  color: var(--urgent-fg);
+}
 .it.done .tx {
   color: var(--muted);
   text-decoration: line-through;
@@ -747,6 +811,24 @@ onUnmounted(() => {
 .it.dragging {
   opacity: 0.45;
   background: var(--accent-soft);
+}
+/* 拖动排序的插入线：松在这一行的上半插到它前面（线在上沿），下半插到它后面（线在下沿） */
+.it.drop-before::before,
+.it.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.it.drop-before::before {
+  top: -1px;
+}
+.it.drop-after::after {
+  bottom: -1px;
 }
 .empty {
   text-align: center;

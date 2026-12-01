@@ -170,6 +170,10 @@ export interface MemoItem {
   done: boolean
   createdAt: string // ISO 8601
   doneAt?: string // ISO 8601；done 为 true 时由主进程写入，取消勾选删键
+  /** 待办的顺序（整数，越小越靠前；2026-12-01 memo-urgent-reorder）。旧文件没有，MemoStore 加载时按创建时间补齐 */
+  sortOrder: number
+  /** 标红（紧急，只有一档）：只在为真时写 true，取消即删键；标红时主进程把这条挪到待办第一位 */
+  urgent?: boolean
 }
 
 export const MEMO_TEXT_MAX = 500

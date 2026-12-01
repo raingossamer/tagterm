@@ -187,6 +187,34 @@ describe('IPC 接口层', () => {
     expect(memo.list()).toEqual([])
   })
 
+  it('memo:update 收 urgent 标红 / 取消；memo:reorder 交 MemoStore 整体重排', async () => {
+    const a = (await ipc.invoke('memo:create', 'a')) as MemoItem
+    const b = (await ipc.invoke('memo:create', 'b')) as MemoItem
+
+    const marked = (await ipc.invoke('memo:update', b.id, { urgent: true })) as MemoItem
+    expect(marked).toMatchObject({ urgent: true, sortOrder: 1 })
+    const cleared = (await ipc.invoke('memo:update', b.id, { urgent: false })) as MemoItem
+    expect('urgent' in cleared).toBe(false)
+
+    await ipc.invoke('memo:reorder', [a.id, b.id])
+    expect(memo.list().map((m) => [m.text, m.sortOrder])).toEqual([
+      ['a', 1],
+      ['b', 2],
+    ])
+  })
+
+  it('memo:update 的 urgent 必须是布尔；memo:reorder 必须是非空字符串数组；非法即拒且不落盘', async () => {
+    const a = (await ipc.invoke('memo:create', 'a')) as MemoItem
+
+    await expect(ipc.invoke('memo:update', a.id, { urgent: 'yes' })).rejects.toThrow(
+      '备忘修改格式不正确',
+    )
+    for (const bad of [null, 'a', [a.id, ''], [a.id, 42]]) {
+      await expect(ipc.invoke('memo:reorder', bad)).rejects.toThrow('备忘事项 id 列表格式不正确')
+    }
+    expect(memo.list()).toEqual([a])
+  })
+
   it('memo:* 守卫：文字非空且不超过 500 字、补丁只认 text / done、id 非空；非法即拒且不落盘', async () => {
     await expect(ipc.invoke('memo:create', '   ')).rejects.toThrow('备忘内容不能为空')
     await expect(ipc.invoke('memo:create', 42)).rejects.toThrow('备忘内容不能为空')

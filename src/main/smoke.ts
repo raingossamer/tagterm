@@ -1531,6 +1531,51 @@ const CHECK_MEMO = (text: string): string => `(() => {
   return !!row
 })()`
 
+/** 单击某条待办的把手（memo-urgent-reorder：标红 / 取消标红） */
+const CLICK_MEMO_GRIP = (text: string): string => `(() => {
+  const row = [...document.querySelectorAll('[data-test=memo-todo] [data-test=memo-item]')].find(
+    (r) => r.querySelector('[data-test=memo-text]')?.textContent === ${JSON.stringify(text)},
+  )
+  row?.querySelector('[data-test=memo-grip]')?.click()
+  return !!row
+})()`
+
+/** 某条待办是否标 urgent、文字的实际颜色（标红只改颜色） */
+const MEMO_ROW_LOOK = (text: string): string => `(() => {
+  const row = [...document.querySelectorAll('[data-test=memo-todo] [data-test=memo-item]')].find(
+    (r) => r.querySelector('[data-test=memo-text]')?.textContent === ${JSON.stringify(text)},
+  )
+  const tx = row?.querySelector('[data-test=memo-text]')
+  return { found: !!row, urgent: !!row?.classList.contains('urgent'), color: tx ? getComputedStyle(tx).color : null }
+})()`
+
+/**
+ * 在小窗里把某条待办经把手拖到待办第一行的上半松手（Chromium 的 DataTransfer 走组件的同一组拖放事件）；
+ * 返回第一行 dragover 是否被接受（插入线出现）
+ */
+const DRAG_MEMO_TO_TOP = (text: string): string => `(async () => {
+  const rows = [...document.querySelectorAll('[data-test=memo-todo] [data-test=memo-item]')]
+  const row = rows.find((r) => r.querySelector('[data-test=memo-text]')?.textContent === ${JSON.stringify(text)})
+  const grip = row?.querySelector('[data-test=memo-grip]')
+  const first = rows[0]
+  if (!grip || !first || first === row) return { found: false, overAccepted: false, lineShown: false }
+  const dt = new DataTransfer()
+  grip.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true }))
+  await new Promise((r) => setTimeout(r, 50))
+  const rect = first.getBoundingClientRect()
+  const at = (type) => {
+    const e = new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: rect.left + 20, clientY: rect.top + 3 })
+    first.dispatchEvent(e)
+    return e
+  }
+  const over = at('dragover')
+  await new Promise((r) => setTimeout(r, 50))
+  const lineShown = first.classList.contains('drop-before')
+  at('drop')
+  grip.dispatchEvent(new DragEvent('dragend', { dataTransfer: dt, bubbles: true }))
+  return { found: true, overAccepted: over.defaultPrevented, lineShown }
+})()`
+
 /** 收尾：删掉烟测加的事项（经小窗自己的 window.tagterm） */
 const MEMO_CLEANUP = `(async () => {
   for (const m of await window.tagterm.memo.list())
@@ -1578,6 +1623,8 @@ interface DropResult {
 /**
  * 本周备忘小窗（memo-floating-window 行为 12）：烟测不注册系统热键，直接调用按下时的那个函数（同 summon）。
  * 热键打开独立小窗（主窗口不动、始终在最前、小窗里拿不到 Node 且 window.tagterm 只有备忘那两组）→ 经小窗界面加一条并勾掉 → memo.json 落盘；
+ * 标红与排序（memo-urgent-reorder 行为 12）：单击把手标红 → 挪到待办第一、文字变红、落盘，再单击取消（删键）；
+ * 经把手拖到待办第一行上半松手 → 排到第一、落盘；
  * 焦点在小窗里再按 → 关掉；Esc 关掉；左栏 📋 开 / 关；开着但焦点在主窗口时按热键不关；关掉时写 memo-window.json、重开回到原位；
  * 主窗口终端收拖进来的文字（插到提示符后、不按回车），反例：拖文件、空文字不收。
  * 焦点类核查写成「小窗有焦点时……」：用户在用电脑时焦点本来就可能不在烟测窗口上，焦点在哪只作排查字段（diag，不判）
@@ -1642,6 +1689,58 @@ async function runMemoChecks(
       () => deps.memo.list().some((m) => m.text === text && m.done && typeof m.doneAt === 'string'),
       3000,
     )
+
+    // 标红与排序（memo-urgent-reorder）：经界面再加两条；单击 b 的把手 → 标红、挪到待办第一、文字变红、落盘；
+    // 再单击 → 取消（删键）；把 a 拖到待办第一行上半松手 → a 排到第一、落盘
+    const textA = `${text}-a`
+    const textB = `${text}-b`
+    const openOrder = (): string[] =>
+      deps.memo
+        .list()
+        .filter((m) => !m.done)
+        .sort((x, y) => x.sortOrder - y.sortOrder)
+        .map((m) => m.text)
+    const fileItem = (t: string): Record<string, unknown> | undefined =>
+      existsSync(memoFile)
+        ? (
+            JSON.parse(readFileSync(memoFile, 'utf8')) as { items: Record<string, unknown>[] }
+          ).items.find((m) => m.text === t)
+        : undefined
+    await mwJs(ADD_MEMO(textA))
+    await pollUntil(() => openOrder().includes(textA), 3000)
+    await mwJs(ADD_MEMO(textB))
+    await pollUntil(() => openOrder().includes(textB), 3000)
+    await sleep(200) // 列表随广播渲染出新行
+    const urgentClicked = (await mwJs(CLICK_MEMO_GRIP(textB))) === true
+    const urgentMarkedFirst = await pollUntil(
+      () => openOrder()[0] === textB && deps.memo.list().some((m) => m.text === textB && m.urgent),
+      3000,
+    )
+    await sleep(200)
+    const look = (await mwJs(MEMO_ROW_LOOK(textB))) as {
+      found: boolean
+      urgent: boolean
+      color: string | null
+    } | null
+    diag.urgentLook = look
+    const urgentShownRed = look?.urgent === true && look.color === 'rgb(180, 35, 24)'
+    const urgentPersisted = fileItem(textB)?.urgent === true
+    await mwJs(CLICK_MEMO_GRIP(textB))
+    const urgentCleared = await pollUntil(
+      () => deps.memo.list().some((m) => m.text === textB && !('urgent' in m)),
+      3000,
+    )
+    const urgentClearedInFile =
+      urgentCleared && fileItem(textB) !== undefined && !('urgent' in fileItem(textB)!)
+    await sleep(200)
+    const drag = (await mwJs(DRAG_MEMO_TO_TOP(textA))) as {
+      found: boolean
+      overAccepted: boolean
+      lineShown: boolean
+    } | null
+    diag.reorderDrag = { ...drag, orderAfter: openOrder() }
+    const reorderedByDrag = await pollUntil(() => openOrder()[0] === textA, 3000)
+    const reorderPersisted = fileItem(textA)?.sortOrder === 1
 
     // 位置往返：改到主屏工作区里一处，关掉时写 memo-window.json，重开回到原位
     const area = screen.getPrimaryDisplay().workArea
@@ -1748,6 +1847,15 @@ async function runMemoChecks(
       persisted,
       checked,
       doneSaved,
+      urgentClicked,
+      urgentMarkedFirst,
+      urgentShownRed,
+      urgentPersisted,
+      urgentCleared,
+      urgentClearedInFile,
+      reorderLineShown: drag?.overAccepted === true && drag.lineShown,
+      reorderedByDrag,
+      reorderPersisted,
       closedByHotkey,
       boundsSaved,
       reopened,

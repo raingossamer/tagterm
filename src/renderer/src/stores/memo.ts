@@ -41,5 +41,10 @@ export const useMemoStore = defineStore('memo', () => {
     return memoApi().memo.remove(id)
   }
 
-  return { items, loadError, load, create, update, remove }
+  /** 整体重排本周待办（全部未完成事项 id 的一个排列）；不在本地先改，以广播为准 */
+  function reorder(ids: string[]): Promise<void> {
+    return memoApi().memo.reorder(ids)
+  }
+
+  return { items, loadError, load, create, update, remove, reorder }
 })

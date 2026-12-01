@@ -31,7 +31,7 @@ export interface CreateSessionInput {
 export type SessionPatch = Partial<Pick<Session, 'name' | 'cwd' | 'shell'>>
 
 /** 改一条备忘：文字（trim 后非空）/ 是否完成（完成时间由主进程写） */
-export type MemoPatch = Partial<Pick<MemoItem, 'text' | 'done'>>
+export type MemoPatch = Partial<Pick<MemoItem, 'text' | 'done' | 'urgent'>>
 
 /** 开机自启状态：真相在系统登录项（注册表），不落盘 */
 export interface AutoLaunchStatus {
@@ -201,7 +201,8 @@ export interface IpcInvokeMap {
   // ---- 本周备忘（2026-11-06）----
   'memo:list': { args: []; result: MemoItem[] }
   'memo:create': { args: [text: string]; result: MemoItem } // trim 后非空、≤ 500 字
-  'memo:update': { args: [id: string, patch: MemoPatch]; result: MemoItem } // 勾选完成时主进程写 doneAt，取消删键
+  'memo:update': { args: [id: string, patch: MemoPatch]; result: MemoItem } // 勾选完成时主进程写 doneAt，取消删键；标红（urgent）挪到待办第一位，取消删键
+  'memo:reorder': { args: [ids: string[]]; result: void } // ids 必须是全部未完成事项 id 的一个排列；按位置写 sortOrder 1..n（2026-12-01）
   'memo:remove': { args: [id: string]; result: void }
 }
 

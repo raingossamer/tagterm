@@ -134,8 +134,10 @@ export interface TagTermApi {
 export interface MemoApi {
   list(): Promise<MemoItem[]>
   create(text: string): Promise<MemoItem>
-  /** 勾选完成时主进程写完成时间，取消勾选删掉 */
+  /** 勾选完成时主进程写完成时间，取消勾选删掉；标红时主进程把它挪到待办第一位 */
   update(id: string, patch: MemoPatch): Promise<MemoItem>
+  /** 整体重排本周待办：ids 必须是全部未完成事项 id 的一个排列 */
+  reorder(ids: string[]): Promise<void>
   remove(id: string): Promise<void>
   onChanged(cb: (items: MemoItem[]) => void): Unsubscribe
 }

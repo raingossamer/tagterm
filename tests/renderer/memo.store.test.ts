@@ -56,10 +56,12 @@ describe('memo store：镜像主进程的备忘事项', () => {
     await memo.create('写周报')
     await memo.update('m1', { done: true })
     await memo.remove('m1')
+    await memo.reorder(['m2', 'm1'])
 
     expect(api.memo.create).toHaveBeenCalledWith('写周报')
     expect(api.memo.update).toHaveBeenCalledWith('m1', { done: true })
     expect(api.memo.remove).toHaveBeenCalledWith('m1')
+    expect(api.memo.reorder).toHaveBeenCalledWith(['m2', 'm1'])
     expect(memo.items).toEqual([])
   })
 })

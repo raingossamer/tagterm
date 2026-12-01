@@ -75,10 +75,10 @@ export function memoWeekOf(item: MemoItem, now: Date): IsoWeek {
   return isoWeekOf(item.done && item.doneAt ? new Date(item.doneAt) : now)
 }
 
-/** 某一周的清单：未完成按创建时间先后在前，已完成按完成时间先后沉底 */
+/** 某一周的清单：未完成按 sortOrder（手排的顺序）在前，已完成按完成时间先后沉底 */
 export function memosOfWeek(items: readonly MemoItem[], w: IsoWeek, now: Date): MemoItem[] {
   const inWeek = items.filter((m) => compareWeeks(memoWeekOf(m, now), w) === 0)
-  const open = inWeek.filter((m) => !m.done).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const open = inWeek.filter((m) => !m.done).sort((a, b) => a.sortOrder - b.sortOrder)
   const done = inWeek
     .filter((m) => m.done)
     .sort((a, b) => (a.doneAt ?? '').localeCompare(b.doneAt ?? ''))
