@@ -12,7 +12,7 @@ A small Windows desktop tool: **save the project folders you use most as termina
 
 When you use AI coding tools in several projects at once, every time you have to find the project folder, type `cmd` in the address bar, then type `claude`; once a pile of terminal windows is open, you can no longer tell which tool has stopped and is waiting for your approval. TagTerm folds both into one window: a session is a path, and the status is visible at a glance.
 
-## Features (v0.4.3)
+## Features (v0.4.4)
 
 ### Sessions and terminals
 
@@ -60,6 +60,7 @@ Every open session has a status dot, shown in the sidebar, on the tab and in the
 - **A separate always-on-top window**: the "Weekly memo" is its own small window that floats above every program; drag it anywhere on screen (including a second monitor) and resize it. It stays put while the TagTerm main window is hidden in the tray, and it remembers its position and size for next time.
 - **One hotkey to jot things down**: Ctrl+Alt+M by default, from any program, opens the memo window with the focus in the input box; press Enter to add and keep typing. If the memo is already open while you are typing somewhere else, the hotkey hands the focus to it; with the focus in the memo, pressing it again closes it and you are back in the program you were using. The memo button to the left of the gear at the bottom of the sidebar opens and closes it too, "Weekly memo" in the tray menu opens it, and Esc or × in the memo closes it.
 - **Drag into a terminal**: grab the ⠿ on the left of an item and drop it on a TagTerm terminal; the text is inserted at the cursor (without pressing Enter), so you can add a few words before sending it to Claude Code or another agent.
+- **Mark urgent and reorder**: click the ⠿ on the left of an item to mark it urgent (its text turns red) and move it to the top of the to-do list; click again to unmark. Drag the ⠿ up or down within the to-do list to put items in any order.
 - **This week's list**: this week's progress sits at the top; tick to finish, click the text to edit in place, × to delete; finished items move into a collapsible "Done" group. Unfinished items stay in the current week across week boundaries, labelled with the week they were written down ("from W44").
 - **Looking back**: ‹ › in the title bar pages through earlier weeks to see what got done (read-only).
 - "Settings → Startup" lets you change the hotkey or turn it off (it cannot be the same as the summon hotkey), and has "Open the weekly memo when TagTerm starts".
